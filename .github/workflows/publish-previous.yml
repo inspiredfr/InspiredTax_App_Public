@@ -1,0 +1,79 @@
+name: Publish previous InspiredTax website
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Retrieve previous website
+        uses: actions/checkout@v6
+        with:
+          repository: inspiredfr/InspiredTax
+          ref: 2363fd2cf14541017515aab831c16d21d6ba1fde
+          path: source
+          persist-credentials: false
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare website
+        env:
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          shutil.copytree(
+              "source", "site",
+              ignore=shutil.ignore_patterns(
+                  ".git", ".github", "CNAME"
+              )
+          )
+
+          old = b"https://inspiredtax.co.za"
+          new = os.environ["SITE_URL"].rstrip("/").encode()
+
+          for file in Path("site").rglob("*"):
+              if file.is_file() and file.suffix.lower() in {
+                  ".html", ".css", ".js", ".json", ".xml", ".txt"
+              }:
+                  content = file.read_bytes()
+                  updated = content.replace(old, new)
+                  if updated != content:
+                      file.write_bytes(updated)
+
+          page = Path("site/get/index.html")
+          if page.exists():
+              page.write_bytes(
+                  page.read_bytes().replace(
+                      b'href="/join/"',
+                      b'href="../join/"'
+                  )
+              )
+          PY
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
